@@ -1,4 +1,4 @@
-// Bundle with serveAssets(request). Apply 0000_capsules.sql to DB before deployment.
+import {aiStatus,runAI,countCloud} from '../backend/agent.mjs';
 const CHUNK = 800000; // base64 characters, aligned on 4-byte boundaries
 const MAX = 3 * 1024 * 1024;
 const tokenFormat = /^[a-f0-9]{64}$/;
@@ -102,12 +102,14 @@ async function api(request, env, url) {
   if (!allowed(request)) return answer(429);
   const match = /^\/api\/capsules\/([a-f0-9]{32})$/.exec(url.pathname);
   if (match && (request.method === 'GET' || request.method === 'HEAD')) return read(env.DB, match[1]);
+  const agent=url.pathname==='/api/agent';
+  if(agent && request.method==='GET')return answer(200,aiStatus(env));
   const deleting = match && request.method === 'DELETE';
-  if (!deleting && !(request.method === 'POST' && url.pathname === '/api/capsules')) return answer(404);
+  if (!deleting && !(request.method === 'POST' && (agent || url.pathname === '/api/capsules'))) return answer(404);
   const site = request.headers.get('sec-fetch-site');
   if (request.headers.get('origin') !== url.origin || (site && site !== 'same-origin')) return answer(403);
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return answer(415);
-  const limit = deleting ? 256 : 4 * MAX / 3 + 1024;
+  const limit = agent ? 2048 : deleting ? 256 : 4 * MAX / 3 + 1024;
   if (Number(request.headers.get('content-length')) > limit) return answer(413);
   if (!request.body) return answer(400);
   const reader = request.body.getReader();
@@ -122,6 +124,11 @@ async function api(request, env, url) {
   }
   let body;
   try { body = JSON.parse(text + decoder.decode()); } catch { return answer(400); }
+  if(agent){
+    const bucket=clients.get(request.headers.get('CF-Connecting-IP')||'local');
+    if(!bucket || (bucket.ai=(bucket.ai||0)+1)>9)return answer(429);
+    return answer(...await runAI(body,env,()=>countCloud(env)));
+  }
   return deleting ? remove(env.DB, match[1], body) : write(env, body);
 }
 

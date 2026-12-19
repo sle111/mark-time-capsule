@@ -1,3 +1,4 @@
+import {landscape} from './landscape.js';
 import {remove, decryptRecord,save,open as unlock,ndef,writeTag,validTarget} from './seal.js';
 const $=id=>document.getElementById(id);
 const main=$('main'),dlg=$('dialog');
@@ -33,9 +34,64 @@ function modal(title,html){
 $('close').onclick=()=>dlg.close();
 dlg.onclose=()=>{controller?.abort();$('inside').replaceChildren()};
 $('help').onclick=()=>modal('三分钟，寄一封信',`<h3>01　聊一聊 · 90 秒</h3><p>从最近的一件小事开始，按提示聊三句。灵感词可以改，也可以跳过后两问。开始输入后计时，到点仍可继续。</p>
-<h3>02　整理信件 · 45 秒</h3><p>我们把你的原话加上标点、排成一封信。你可以对照原句修改，换上自己的照片。确认前图文只在当前页面，刷新即丢失。</p>
+<h3>02　整理信件 · 45 秒</h3><p>我们把你的原话加上标点、排成一封信。你可以对照原句修改，换上自己的照片。本地模式下，确认前图文只在当前页面。开启 AI 后，仅第一问的回答会发给模型。刷新将丢失未封存草稿。</p>
 <h3>03　私密封存 · 45 秒</h3><p>设置独有长口令，核对后勾选并保存。务必单独保管链接和口令，丢失无法找回。信件可随时解锁，十年是约定的阅读时间。</p>
 <p>卡片只存网址。手机写卡需可访问的 HTTPS 服务，本地版可测试链接和导出 NDEF。请在私人设备使用，离开前锁定页面。</p>`);
+let viewingAI=false, versions=[];
+let plan=null,ai=null,writing=false,abortAI=null,suggestions=[],framed='',art='',artName='',userPicture=false;
+function modeLabel(){
+ const el=$('agent')
+ if(!el)return
+ el.setAttribute('aria-pressed',String(!!ai))
+ el.textContent=ai?'✦ AI 陪写中 · 关闭':'✦ 开启 AI 陪写'
+ el.onclick=async()=>{
+  if(writing)return
+  if(ai){ai=null;plan=null;suggestions=[];modeLabel();if(step===0)chat();note('已关闭 AI，本封信不再发送回答');return}
+  modal('开启 AI 陪写','<p id="provider">正在确认模型服务…</p>')
+  const owner=$('provider')
+  try{
+   const res=await fetch('/api/agent',{cache:'no-store',signal:AbortSignal.timeout(6000)})
+   const cfg=await res.json()
+   if(!dlg.open||!owner.isConnected)return
+   if(!res.ok||!cfg.available)throw Error()
+   modal('让 AI 陪你写这封信',`<p>由 <strong>${esc(cfg.provider)} · ${esc(cfg.model)}</strong> 生成追问、提取原话中的意象并选择配图。你可以逐字核对，也能保留原稿。</p>
+   <p>仅将第一问的回答通过应用后端发给${cfg.local?'这台电脑的本地模型':'上述模型服务，服务商可能按其规则留存请求'}。请勿填写敏感信息。后两问、照片、口令和手改信文不会发给模型。</p>
+   <p>本次授权仅对这封信生效，应用不保存对话。封存仍需你单独确认。</p>
+   <button id="allowAI" class="primary full">同意发送回答，开启陪写</button><button class="full" id="declineAI">继续本地写信</button>`)
+   $('allowAI').onclick=()=>{ai=cfg;dlg.close();modeLabel();note('已开启 AI 陪写，点击下一步时生效')}
+   $('declineAI').onclick=()=>dlg.close()
+  }catch{
+   if(owner.isConnected&&dlg.open)modal('当前使用本地模式','<p>AI 服务暂不可用，你可以继续按原话写信，内容不会发给模型。</p><button id="stayLocal" class="primary full">继续写信</button>')
+   if($('stayLocal'))$('stayLocal').onclick=()=>dlg.close()
+  }
+ }
+}
+async function askAI(){
+ if(plan?.original===answers[0])return
+ const btn=$('agent')
+ const area=$('panel')
+ area.inert=true;writing=true;btn.disabled=true
+ const ctrl=new AbortController()
+ abortAI=ctrl
+ const timeout=setTimeout(()=>ctrl.abort(),ai.local?31000:51000)
+ area.insertAdjacentHTML('afterend','<div id="thinking" role="status"><span>✦ 正在根据第一句准备追问和配图…</span><button id="cancelAI">改用本地</button></div>')
+ $('cancelAI').onclick=()=>ctrl.abort()
+ try{
+  const r=await fetch('/api/agent',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
+   body:JSON.stringify({consent:true,answers:[answers[0]]})})
+  if(r.status===429)throw Error('limit')
+  if(!r.ok)throw Error()
+  const result=await r.json()
+  if(!result.question||!result.future||!result.opening||!['sunset','forest','night','ocean'].includes(result.scene))throw Error()
+  plan={...result,original:answers[0]}
+  suggestions=[null,{question:plan.question},{question:plan.future}]
+ }catch(e){
+  ai=null;plan=null;suggestions=[]
+  note((e.message==='limit'?'AI 调用已达限额':ctrl.signal.aborted?'已停止等待':'AI 服务暂不可用')+'，已用原话继续')
+ }finally{
+  clearTimeout(timeout);writing=false;area.inert=false;btn.disabled=false;abortAI=null;$('thinking')?.remove();modeLabel()
+ }
+}
 function compose(list){
  return list.map(v=>v.trim()).filter(Boolean).map(v=>/[。！？…!?\.～~」”]$/u.test(v)?v:v+'。').join('\n')
 }
@@ -64,12 +120,13 @@ function lines(body,read=false){
 function render(){
  const body=step?draft:compose(answers);
  main.className='wrap work';
- main.innerHTML=`<section class="write">${title()}<p class="intro">用 3 分钟，给 ${future()} 年的自己留一封信。</p>${progress()}
+ main.innerHTML=`<section class="write">${title()}<div class="intro"><span>用 3 分钟，给 ${future()} 年的自己留一封信。</span>${step===0?'<button id="agent" type="button"></button>':''}</div>${progress()}
  <div class="panel" id="panel"></div></section>${letter(body)}`;
- lines(body);
+ lines(body);modeLabel();
  $('photo').onclick=()=>{
-  modal('选择一张配图',`<p>照片只在浏览器中处理，确认后随信加密保存。</p><button class="choose" id="sea"><img src="/sea.png" alt="">海边灯塔　${picture?'':'✓'}</button><button class="primary full" id="upload">${ico('photo')} 上传我的照片</button><small>JPG、PNG 或 WebP，最大 12 MB。画面将居中裁切。</small>`);
+  modal('选择一张配图',`<p>照片只在浏览器中处理，确认后随信加密保存。</p>${art?`<button class="choose" id="mood"><img src="${art}" alt="">AI 选景 · ${artName}　${picture===art?'✓':''}</button>`:''}<button class="choose" id="sea"><img src="/sea.png" alt="">海边灯塔　${picture?'':'✓'}</button><button class="primary full" id="upload">${ico('photo')} 上传我的照片</button><small>JPG、PNG 或 WebP，最大 12 MB。画面将居中裁切。</small>`);
   $('upload').onclick=()=>$('file').click();
+  if($('mood'))$('mood').onclick=()=>changePhoto(art);
   $('sea').onclick=()=>changePhoto('')
  };
  $('file').onchange=async e=>{
@@ -88,7 +145,7 @@ function render(){
  tick()
 }
 function changePhoto(src){
- picture=src;$('poster').src=src||'/sea.png';if($('consent'))$('consent').checked=false;
+ userPicture=src!==art||!src;picture=src;$('poster').src=src||'/sea.png';if($('consent'))$('consent').checked=false;
  dlg.close();note('配图已更新')
 }
 function chat(){
@@ -105,11 +162,15 @@ function chat(){
    ask='辛苦了。今天想怎样照顾自己？';ideas=['好好睡一觉','找人聊聊','休息一下']
   }
  }
+ if(ai&&suggestions[part]){
+   ask=suggestions[part].question
+   if(part===1)ideas=['我记得','那一刻','我想留住']
+ }
  $('panel').innerHTML=`<div class="topline"><span class="ordinal">第 ${part+1} / 3 问</span>${meter()}</div>
  ${last?`<div class="reply">你说「${esc(last.slice(0,32))}${last.length>32?'…':''}」</div>`:''}
- <div class="ask">${sun}<h2>${ask}</h2></div>
- <div class="input"><textarea autocomplete="off" spellcheck="false" id="answer" aria-label="${ask}" maxlength="120" placeholder="${hint}"></textarea><small id="count"></small></div>
- <div class="ideas">${ideas.map(v=>`<button>${v}</button>`).join('')}</div>
+ <div class="ask">${sun}<h2>${esc(ask)}</h2></div>
+ <div class="input"><textarea autocomplete="off" spellcheck="false" id="answer" aria-label="${esc(ask)}" maxlength="120" placeholder="${hint}"></textarea><small id="count"></small></div>
+ <div class="ideas">${ideas.map(v=>`<button>${esc(v)}</button>`).join('')}</div>
  <div class="actions">${part?`<button id="prev">${ico('back')} 上一问</button><button id="skip">跳过</button>`:`<small>${ico('lock')} 确认前不会保存</small>`}<button id="next" class="primary">${part===2?'整理成信':'下一问'} ${ico('arrow')}</button></div>`;
  const field=$('answer');field.value=answers[part];
  function update(){
@@ -126,18 +187,40 @@ function chat(){
   $('skip').onclick=()=>{field.value='';update();advance()}
  }
  $('next').onclick=()=>{if(!field.value.trim()){field.focus();return note(part?'可以写一句话，也可以跳过':'先写一句自己的话，或点一个灵感词')}advance()};
- function advance(){
+ async function advance(){
+  if(writing)return
+  if(part===2){framed='';if(!userPicture)picture='';art=''}
+  if(ai&&(!plan||part===0))await askAI()
+  if(part===2&&ai&&plan){
+    framed=plan.opening+'\n'+compose(answers)
+    art=landscape(plan.scene,answers.join(''))
+    artName={sunset:'江畔日落',night:'月下星河',ocean:'远海晴帆',forest:'松间湖光'}[plan.scene]
+    if(!userPicture)picture=art
+  }
   if(part<2){part++;chat();tick()}
-  else{draft=compose(answers);step=1;render();window.scrollTo(0,0)}
+  else{versions=[compose(answers),framed];viewingAI=!!framed;draft=versions[Number(viewingAI)];step=1;render();window.scrollTo(0,0)}
  }
 }
 function editor(){
  $('panel').innerHTML=`<div class="topline"><h2>读一遍，改成你喜欢的样子</h2>${meter()}</div>
+ ${framed?`<div class="draftbar"><span>✦ AI 整理 · ${artName}</span><button id="swap" type="button">用原话版</button></div>`:''}
  <details><summary>对照聊天原话</summary><p>${answers.map(esc).filter(Boolean).join('<br>')}</p></details>
  <div class="input"><textarea autocomplete="off" id="edit" aria-label="信件正文" maxlength="600" spellcheck="false"></textarea><small id="count"></small></div>
  <div class="actions"><button id="prev">${ico('back')} 回到对话</button><button id="next" class="primary">确认图文 ${ico('arrow')}</button></div>`;
  const el=$('edit');el.value=draft;
  el.oninput=()=>{draft=el.value;edited=draft!==compose(answers);$('count').textContent=draft.length+' / 600';lines(draft)};el.oninput();
+ if($('swap')){
+   const syncVersion=()=>{
+     $('swap').textContent=viewingAI?'用原话版':'用 AI 整理版'
+     document.querySelector('.draftbar span').textContent=viewingAI?'✦ AI 整理 · '+artName:'当前为原话版'
+   }
+   syncVersion()
+   $('swap').onclick=()=>{
+    versions[Number(viewingAI)]=el.value;viewingAI=!viewingAI
+    el.value=versions[Number(viewingAI)];el.oninput()
+    syncVersion()
+   }
+ }
  $('prev').onclick=()=>{
   if(edited&&!window.confirm('返回对话会用原话重新整理正文，放弃刚才的改动吗？'))return;
   step=0;render()
@@ -165,7 +248,7 @@ function confirmLetter(){
    if($('remember').checked) remember(id);
    elapsed=Date.now()-start;
    link=location.origin+'/c/'+id;history.replaceState(null,'',link);
-   answers.fill('');draft=picture='';done();window.scrollTo(0,0)
+   answers.fill('');versions=[];draft=picture=framed=art='';suggestions=[];ai=null;plan=null;done();window.scrollTo(0,0)
   }catch(err){note(err.message);$('store').textContent='重新封存'}
   finally{busy=false;main.inert=false}
  }
@@ -217,7 +300,7 @@ function locked(){
   finally{form.inert=false;busy=false}
  }
 }
-window.addEventListener('pagehide',()=>{if(location.pathname.startsWith('/c/'))locked()});
+window.addEventListener('pagehide',()=>{abortAI?.abort();if(location.pathname.startsWith('/c/'))locked()});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('relock'))locked()});
 const indexKey='mark.links';

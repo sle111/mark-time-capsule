@@ -16,4 +16,4 @@ function serveAssets(request){
  const data=Uint8Array.fromBase64?Uint8Array.fromBase64(asset[1]):Uint8Array.from(atob(asset[1]),s=>s.charCodeAt(0));
  return new Response(request.method==='HEAD'?null:data,{headers:{'content-type':asset[0],'cache-control':key==='/sea.png'?'public, max-age=86400':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','x-frame-options':'DENY'}})
 }
-fs.writeFileSync(path.join(out,'index.js'),fs.readFileSync('cloud/worker.mjs','utf8')+'\nconst files='+JSON.stringify(assets)+';\n'+serveAssets.toString());
+fs.writeFileSync(path.join(out,'index.js'),fs.readFileSync('cloud/worker.mjs','utf8').replace("import {aiStatus,runAI,countCloud} from '../backend/agent.mjs';",()=>fs.readFileSync('backend/agent.mjs','utf8'))+'\nconst files='+JSON.stringify(assets)+';\n'+serveAssets.toString());

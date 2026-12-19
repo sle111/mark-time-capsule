@@ -2,6 +2,8 @@ data/
 node_modules/
 *.zip
 qa/*
+key.txt
+!qa/ai-test.cjs
 !qa/e2e.cjs
 !qa/guide.html
 build/

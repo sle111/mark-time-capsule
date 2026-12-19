@@ -1,6 +1,7 @@
 'use strict';
 
-// Node 24+. Only the browser handles plaintext and the passphrase.
+// Node 24+. AI requests are opt-in and never share the capsule storage path.
+const {aiStatus,runAI}=require('./agent.mjs');
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -32,6 +33,7 @@ function createServer({
   publicDir = path.join(__dirname, '..','frontend'),
   dataDir = dataPath(),
   quota,
+  agentEnv=process.env,
   publicOrigin = process.env.PUBLIC_ORIGIN || '',
   host = process.env.HOST || '127.0.0.1'
 } = {}) {
@@ -59,6 +61,14 @@ function createServer({
     return ['POST', 'DELETE'].includes(req.method) ? ++counter.writes <= 30 : ++counter.reads <= 240;
   }
 
+  const config=localOnly&&!agentEnv.MARK_AI_URL&&agentEnv.MARK_AI_LOCAL==='1'
+    ? {MARK_AI_URL:'http://127.0.0.1:11434/api/chat',MARK_AI_MODEL:'deepseek-r1:7b'} : agentEnv;
+  let day=-1, calls=0;
+  function reserve(){
+    const today=Math.floor(Date.now()/86400000);
+    if(today!==day){day=today;calls=0}
+    return ++calls<=(Number(config.MARK_AI_LIMIT)||60);
+  }
   const vault = openVault(dataDir, quota);
   const server = http.createServer({ requestTimeout: 30000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -81,11 +91,13 @@ function createServer({
       if (route.startsWith('/api/')) {
         if (!allowed(req)) return fail(429);
         const match = /^\/api\/capsules\/([a-f0-9]{32})$/.exec(route);
+        const agent=route==='/api/agent';
+        if(agent && read)return json(200,aiStatus(config));
         const deleting = match && req.method === 'DELETE';
-        if (deleting || (route === '/api/capsules' && req.method === 'POST')) {
+        if (deleting || ((agent || route === '/api/capsules') && req.method === 'POST')) {
           if (!sameOrigin(req, publicOrigin, localOnly)) return fail(403);
           if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return fail(415);
-          const limit = deleting ? 256 : maxBody;
+          const limit = agent ? 2048 : deleting ? 256 : maxBody;
           if (Number(req.headers['content-length']) > limit) return fail(413);
           const chunks = [];
           let size = 0;
@@ -95,6 +107,11 @@ function createServer({
             chunks.push(chunk);
           }
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (agent) {
+            const client=peers.get(req.socket.remoteAddress);
+            if(!client || (client.ai=(client.ai||0)+1)>9)return fail(429);
+            return json(...await runAI(body,config,reserve));
+          }
           if (deleting) {
             if (!body || Object.keys(body).length !== 1 || typeof body.token !== 'string' ||
                 !/^[a-f0-9]{64}$/.test(body.token)) return fail(400);
@@ -138,6 +155,8 @@ function createServer({
 
 module.exports = { createServer };
 if (require.main === module) {
+  const configFile=path.join(__dirname,'..','.env.local');
+  if(require('node:fs').existsSync(configFile)) process.loadEnvFile(configFile);
   const host = process.env.HOST || '127.0.0.1';
   const server = createServer();
   server.listen(Number(process.env.PORT || 3333), host, () => {

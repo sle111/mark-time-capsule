@@ -231,3 +231,14 @@ nav>span{padding-right:23px;border-right:1px solid var(--edge)}
 .saved{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--edge);padding:15px 0;font-size:14px}
 .saved a,.home,#erase{color:var(--rust)}.tools,.home{margin-top:20px}
 .tools{flex-wrap:wrap;gap:18px}.backup{width:100%;margin-top:14px}.backupBody{white-space:pre-wrap;overflow-wrap:anywhere}
+.intro,.draftbar,#thinking{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#agent,.draftbar button,#thinking button{font:600 14px/1.5 "Microsoft YaHei",sans-serif;padding:6px 12px;color:var(--rust);background:var(--light);border:1px solid var(--edge);border-radius:22px;letter-spacing:0}
+#agent:hover,.draftbar button:hover,#thinking button:hover{border-color:var(--rust)}
+#agent[aria-pressed=true]{color:var(--panel,#fff);background:var(--rust)}
+.draftbar,#thinking{font-size:14px;color:var(--rust);margin-top:12px}
+#thinking{position:absolute;inset:0;border-radius:22px;flex-direction:column;background:color-mix(in srgb,var(--panel,#fffcf5) 96%,transparent);margin:0;justify-content:center;font-size:18px;gap:20px;z-index:3}
+.write{position:relative}
+#panel[inert]{opacity:.35}
+.choose img{max-height:164px;object-fit:cover}
+.ask h2{overflow-wrap:anywhere}
+@media(max-width:540px){.intro{margin:10px 0 16px;font-size:14px}.intro span{width:100%}#agent{font-size:13px}.draftbar{font-size:13px}}

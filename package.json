@@ -1,12 +1,13 @@
 {
   "name": "mark-time-capsule",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "start": "node backend/server.cjs",
+    "admin": "node backend/admin.cjs",
     "test": "node --test tests/*.cjs tests/*.mjs",
     "test:ai": "node qa/ai-test.cjs",
     "test:e2e": "node qa/e2e.cjs",

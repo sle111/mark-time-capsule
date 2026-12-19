@@ -38,7 +38,7 @@ $('help').onclick=()=>modal('三分钟，寄一封信',`<h3>01　聊一聊 · 90
 <h3>02　整理信件 · 45 秒</h3><p>我们把你的原话加上标点、排成一封信。你可以对照原句修改，换上自己的照片。本地模式下，确认前图文只在当前页面。开启 AI 后，仅第一问的回答会发给模型。刷新将丢失未封存草稿。</p>
 <h3>03　私密封存 · 45 秒</h3><p>设置独有长口令，核对后勾选并保存。务必单独保管链接和口令，丢失无法找回。信件可随时解锁，十年是约定的阅读时间。</p>
 <p>卡片只存网址。手机写卡需可访问的 HTTPS 服务，本地版可测试链接和导出 NDEF。卡片丢失时，可开信后下载加密备份，再销毁线上信件。请自行保管口令和备份。</p>
-<div class="resources"><a href="https://github.com/sle111/mark-time-capsule/blob/main/一页说明.pdf" target="_blank" rel="noreferrer">一页说明 ↗</a><a href="https://github.com/sle111/mark-time-capsule/tree/main/5张关键截图" target="_blank" rel="noreferrer">五张示例截图 ↗</a></div>`);
+<div class="resources"><a href="https://github.com/sle111/mark-time-capsule/blob/main/一页说明.pdf" target="_blank" rel="noreferrer">一页说明 ↗</a><a href="https://github.com/sle111/mark-time-capsule/blob/main/线上验收.md" target="_blank" rel="noreferrer">验收记录 ↗</a></div>`);
 let viewingAI=false, versions=[];
 let plan=null,ai=null,writing=false,abortAI=null,suggestions=[],framed='',art='',artName='',userPicture=false;
 function modeLabel(){

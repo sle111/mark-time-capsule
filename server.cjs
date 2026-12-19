@@ -1,13 +1,10 @@
 'use strict';
 
-// Node 18+. Only the browser handles plaintext and the passphrase.
+// Node 24+. Only the browser handles plaintext and the passphrase.
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { randomBytes } = require('node:crypto');
-
-const maxCipher = 3 * 1024 * 1024;
-const maxBody = Math.ceil(maxCipher / 3) * 4 + 1024;
+const { openVault, validate, dataPath, maxBody } = require('./db.cjs');
 const types = new Map(Object.entries({
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -31,22 +28,10 @@ function sameOrigin(req, publicOrigin, localOnly) {
   return origin === 'http://' + host.toLowerCase();
 }
 
-function validate(obj) {
-  if (!obj || Object.keys(obj).sort().join('|') !== 'cipher|iv|salt') return false;
-  for (const key of ['iv', 'salt', 'cipher']) {
-    const value = obj[key];
-    if (typeof value !== 'string') return false;
-    const bytes = Buffer.from(value, 'base64');
-    if (bytes.toString('base64') !== value) return false;
-    if (key === 'cipher' ? bytes.length < 16 || bytes.length > maxCipher
-        : bytes.length !== (key === 'iv' ? 12 : 16)) return false;
-  }
-  return true;
-}
-
 function createServer({
   publicDir = path.join(__dirname, 'public'),
-  dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data')),
+  dataDir = dataPath(),
+  quota,
   publicOrigin = process.env.PUBLIC_ORIGIN || '',
   host = process.env.HOST || '127.0.0.1'
 } = {}) {
@@ -71,10 +56,11 @@ function createServer({
       peers.set(ip, { reads: 0, writes: 0 });
     }
     const counter = peers.get(ip);
-    return req.method === 'POST' ? ++counter.writes <= 30 : ++counter.reads <= 240;
+    return ['POST', 'DELETE'].includes(req.method) ? ++counter.writes <= 30 : ++counter.reads <= 240;
   }
 
-  return http.createServer({ requestTimeout: 30000 }, async (req, res) => {
+  const vault = openVault(dataDir, quota);
+  const server = http.createServer({ requestTimeout: 30000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -94,30 +80,36 @@ function createServer({
       const read = req.method === 'GET' || req.method === 'HEAD';
       if (route.startsWith('/api/')) {
         if (!allowed(req)) return fail(429);
-        if (route === '/api/capsules' && req.method === 'POST') {
+        const match = /^\/api\/capsules\/([a-f0-9]{32})$/.exec(route);
+        const deleting = match && req.method === 'DELETE';
+        if (deleting || (route === '/api/capsules' && req.method === 'POST')) {
           if (!sameOrigin(req, publicOrigin, localOnly)) return fail(403);
           if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return fail(415);
-          if (Number(req.headers['content-length']) > maxBody) return fail(413);
+          const limit = deleting ? 256 : maxBody;
+          if (Number(req.headers['content-length']) > limit) return fail(413);
           const chunks = [];
           let size = 0;
           for await (const chunk of req) {
             size += chunk.length;
-            if (size > maxBody) return fail(413);
+            if (size > limit) return fail(413);
             chunks.push(chunk);
           }
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (deleting) {
+            if (!body || Object.keys(body).length !== 1 || typeof body.token !== 'string' ||
+                !/^[a-f0-9]{64}$/.test(body.token)) return fail(400);
+            if (!vault.remove(match[1], body.token)) return fail(404);
+            res.writeHead(204);
+            return res.end();
+          }
           if (!validate(body)) return fail(400);
-          const id = randomBytes(16).toString('hex');
-          await fs.mkdir(dataDir, { recursive: true, mode: 0o700 });
-          await fs.writeFile(path.join(dataDir, id + '.json'), JSON.stringify(body), { flag: 'wx', mode: 0o600 });
+          const id = vault.insert(body);
+          if (!id) return fail(507);
           return json(201, { id });
         }
-        const match = /^\/api\/capsules\/([a-f0-9]{32})$/.exec(route);
         if (!read || !match) return fail(404);
-        const file = path.join(dataDir, match[1] + '.json');
-        if (!(await fs.lstat(file)).isFile()) return fail(404);
-        const record = JSON.parse(await fs.readFile(file, 'utf8'));
-        if (!validate(record)) return fail(404);
+        const record = vault.read(match[1]);
+        if (!record) return fail(404);
         return json(200, record);
       }
       if (!read) return fail(405);
@@ -140,6 +132,8 @@ function createServer({
       fail(500);
     }
   });
+  server.once('close', () => vault.close());
+  return server;
 }
 
 module.exports = { createServer };

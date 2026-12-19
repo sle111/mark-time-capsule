@@ -1,0 +1,6 @@
+data/
+node_modules/
+*.zip
+qa/*
+!qa/e2e.cjs
+!qa/guide.html

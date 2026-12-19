@@ -4,3 +4,8 @@ node_modules/
 qa/*
 !qa/e2e.cjs
 !qa/guide.html
+build/
+*.sqlite*
+.env*
+*.mark
+*.ndef

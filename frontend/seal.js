@@ -32,6 +32,8 @@ async function request(path, options) {
   } catch {
     throw Error('无法连接时间胶囊服务，请检查连接后重试。')
   }
+  if (response.status === 204) return null
+  if (response.status === 507) throw Error('存储空间已满，请联系管理员。')
   if (response.status === 404) throw Error('找不到这封信，请核对开信链接。')
   if (response.status === 413) throw Error('图片过大，请换张小一点的图。')
   if (response.status === 429) throw Error('操作太频繁，请稍后重试。')
@@ -43,13 +45,20 @@ async function request(path, options) {
   }
 }
 
+const hex = bytes => Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+export async function remove(id,token) {
+ if(!idPattern.test(id)||!/^[0-9a-f]{64}$/.test(token)) throw Error('无效的删除凭证')
+ return request(endpoint+'/'+id,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})})
+}
 export async function save(payload, pass) {
   check(pass)
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)))
+  const deleteHash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(token))))
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const iv = crypto.getRandomValues(new Uint8Array(12))
   let cipher
   try {
-    const bytes = encoder.encode(JSON.stringify(payload))
+    const bytes = encoder.encode(JSON.stringify({...payload,token}))
     const key = await derive(pass, salt, 'encrypt')
     cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes))
   } catch {
@@ -59,7 +68,7 @@ export async function save(payload, pass) {
   const result = await request(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ iv: toBase64(iv), salt: toBase64(salt), cipher: toBase64(cipher) })
+    body: JSON.stringify({ deleteHash, iv: toBase64(iv), salt: toBase64(salt), cipher: toBase64(cipher) })
   })
   if (!idPattern.test(result?.id)) throw Error('未收到有效开信链接，请重试。')
   return result.id
@@ -68,13 +77,18 @@ export async function save(payload, pass) {
 export async function open(id, pass) {
   check(pass)
   if (!idPattern.test(id)) throw Error('开信链接无效，请核对地址。')
-  const record = await request(endpoint + '/' + id)
+  return decryptRecord(await request(endpoint + '/' + id),pass)
+}
+export async function decryptRecord(record,pass){
+  check(pass)
   try {
     const key = await derive(pass, fromBase64(record.salt), 'decrypt')
     const bytes = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: fromBase64(record.iv) }, key, fromBase64(record.cipher)
     )
-    return JSON.parse(new TextDecoder().decode(bytes))
+    const {token,...data}=JSON.parse(new TextDecoder().decode(bytes))
+    if(token) Object.defineProperty(data,'token',{value:token})
+    return data
   } catch {
     throw Error('口令不正确或信件已损坏，请核对后重试。')
   }

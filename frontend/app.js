@@ -1,4 +1,4 @@
-import {save,open as unlock,ndef,writeTag,validTarget} from './seal.js';
+import {remove, decryptRecord,save,open as unlock,ndef,writeTag,validTarget} from './seal.js';
 const $=id=>document.getElementById(id);
 const main=$('main'),dlg=$('dialog');
 const paths={
@@ -149,6 +149,7 @@ function confirmLetter(){
  $('panel').innerHTML=`<div class="topline"><h2>设置开信口令</h2>${meter()}</div>
  <p>只有拿到链接并知道口令的人才能读信。请使用独有的长口令，忘记后无法找回。</p>
  <form id="seal" autocomplete="off">${passInput('pass','输入至少 8 位的口令')}${passInput('repeat','再输入一次')}
+ <label><input type="checkbox" id="remember">在本机信匣保留链接（不含口令）</label>
  <label><input type="checkbox" id="consent">我是写信人，已核对图文，同意加密保存。</label>
  <div class="actions"><button type="button" id="prev">${ico('back')} 修改信件</button><button class="primary" id="store">${ico('lock')} 加密封存</button></div></form>`;
  $('prev').onclick=()=>{step=1;render()};
@@ -161,6 +162,7 @@ function confirmLetter(){
   busy=true;main.inert=true;$('store').textContent='加密中…';
   try{
    const id=await save({body:draft,image:picture,date:now.getTime()},p);
+   if($('remember').checked) remember(id);
    elapsed=Date.now()-start;
    link=location.origin+'/c/'+id;history.replaceState(null,'',link);
    answers.fill('');draft=picture='';done();window.scrollTo(0,0)
@@ -198,17 +200,19 @@ function locked(){
  main.className='wrap center';
  main.innerHTML=`<section class="panel final narrow"><img src="/mail.svg" width="74" alt=""><h1>一封私密来信</h1><p>输入写信时设置的口令，在此设备解锁。</p>
  <form id="unlock" autocomplete="off">${passInput('key','开信口令')}<button class="primary full">${ico('lock')} 解锁来信</button></form>
- <small>信件与配图均已加密，口令无法找回。</small></section>`;
+ <small>信件与配图均已加密，口令无法找回。</small><a class="home" href="/">写一封新信</a></section>`;
  $('unlock').onsubmit=async e=>{
   e.preventDefault();if(busy)return;busy=true;
   const form=e.target;form.inert=true;
   try{
-   const data=await unlock(location.pathname.split('/').pop(),$('key').value);
+   const id=location.pathname.split('/').pop();
+   const data=await unlock(id,$('key').value);
    if(!form.isConnected||typeof data.body!=='string'||!Number.isFinite(data.date)||typeof data.image!=='string'||data.image&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(data.image))throw Error('信件格式异常');
    now=new Date(data.date);picture=data.image;
    main.className='wrap center opened';
    main.innerHTML=letter(data.body,true)+`<button id="relock" class="primary">${ico('lock')} 重新锁定</button>`;
-   lines(data.body,true);picture='';$('relock').onclick=locked
+   lines(data.body,true);picture='';$('relock').onclick=locked;
+   controls(id,data.token)
   }catch(err){note(err.message);if($('key'))$('key').value=''}
   finally{form.inert=false;busy=false}
  }
@@ -216,4 +220,74 @@ function locked(){
 window.addEventListener('pagehide',()=>{if(location.pathname.startsWith('/c/'))locked()});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('relock'))locked()});
+const indexKey='mark.links';
+function entries(){
+ try{
+  return JSON.parse(localStorage.getItem(indexKey)||'[]').filter(x=>/^[a-f0-9]{32}$/.test(x.id)&&Number.isFinite(x.time))
+ }catch{return []}
+}
+function track(id,add){
+ const list=entries().filter(x=>x.id!==id);
+ if(add)list.unshift({id,time:Date.now()});
+ try{localStorage.setItem(indexKey,JSON.stringify(list));return true}catch{note('本机存储不可用，请单独保留链接');return false}
+}
+function remember(id){return track(id,true)}
+$('library').onclick=()=>{
+ const list=entries();
+ modal('我的信匣',`<p>本浏览器收藏的 ${list.length} 封信。这里只记录入口和收藏时间，开信仍需要口令。</p>
+ ${list.map(x=>`<div class="saved"><a href="/c/${x.id}" target="_blank" rel="noopener">${ico('lock')} ${new Date(x.time).toLocaleDateString('zh-CN')} · ${x.id.slice(-6)}　开信</a><button data-forget="${x.id}">移除链接</button></div>`).join('')}
+ <p>移除链接不删除原信。解锁后来信底部可下载密文或销毁信件。</p>
+ <button class="primary full" id="restore">读取加密备份</button><input id="import" type="file" accept=".mark" hidden>`);
+ document.querySelectorAll('[data-forget]').forEach(b=>b.onclick=()=>{
+  if(confirm('移除本机链接前，请确保已另存开信地址。继续吗？')&&track(b.dataset.forget,false))$('library').click()
+ });
+ $('restore').onclick=()=>$('import').click();
+ $('import').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  if(file.size>4300000)return alert('备份文件过大');
+  try{
+   const record=JSON.parse(await file.text());
+   modal('在本机读取备份',`<p>文件不会上传。原链接已失效时，也能用原口令查看备份。</p><form id="readcopy">${passInput('original','原开信口令')}<button class="primary full">查看信件</button><p role="alert" id="warning"></p></form>`);
+   $('readcopy').onsubmit=async ev=>{
+    ev.preventDefault();
+    const form=ev.target;
+    try{
+     const data=await decryptRecord(record,$('original').value);
+     if(!form.isConnected||!dlg.open)return;
+     if(typeof data.body!=='string'||!Number.isFinite(data.date)||typeof data.image!=='string'||data.image&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(data.image))throw Error('备份格式有误');
+     modal('信件备份 · '+new Date(data.date).getFullYear(),'<img class="backup" alt="备份配图"><p class="backupBody"></p><button class="primary full" id="lockBackup">关闭备份</button>');
+     document.querySelector('.backup').src=data.image||'/sea.png';
+     document.querySelector('.backupBody').textContent=data.body;
+     $('lockBackup').onclick=()=>dlg.close()
+    }catch(err){if(form.isConnected)$('warning').textContent=err.message}
+   }
+  }catch{alert('请选择有效的 .mark 加密备份')}
+ }
+};
+function controls(id,token){
+ main.insertAdjacentHTML('beforeend',`<div class="row tools"><button id="bookmark">收藏链接</button><button id="backup">下载加密备份</button>${token?'<button id="erase">销毁信件</button>':''}</div>`);
+ $('bookmark').onclick=()=>{if(remember(id))note('已收藏到本机信匣')};
+ $('backup').onclick=async()=>{
+  try{
+   const r=await fetch('/api/capsules/'+id,{cache:'no-store'});
+   if(!r.ok)throw Error();
+   const {cipher,salt,iv}=await r.json();
+   const a=document.createElement('a');a.download='Mark-'+id.slice(-6)+'.mark';
+   a.href=URL.createObjectURL(new Blob([JSON.stringify({cipher,salt,iv})],{type:'application/octet-stream'}));
+   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)
+  }catch{note('下载失败，请稍后重试')}
+ };
+ if(token)$('erase').onclick=()=>{
+  modal('销毁这封信？','<p>将永久删除服务器中的这封信，原链接及 NFC 卡将无法再打开。已下载到本地的备份仍然保留。</p><button class="primary full" id="destroy">确认永久删除</button><button class="full" id="cancel">保留信件</button>');
+  $('cancel').onclick=()=>dlg.close();
+  $('destroy').onclick=async e=>{
+   e.target.disabled=true;
+   try{
+    await remove(id,token);track(id,false);dlg.close();
+    main.className='wrap center';main.innerHTML='<section id="deleted" class="panel final"><h2>信件已销毁</h2><p>开信链接和 NFC 卡已失效。</p><a href="/" class="primary">返回首页</a></section>'
+   }catch(err){dlg.close();note(err.message)}
+  }
+ }
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&dlg.open)dlg.close()});
 if(location.pathname.startsWith('/c/'))locked();else render();

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mark印 · 写给十年后的自己</title>
+<meta name="theme-color" content="#fdfaf3">
+<script src="/theme.js"></script>
+<link rel="icon" href="/mail.svg"><link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap"><div class="brand"><img src="/mail.svg" alt="">Mark印<span>时间胶囊</span></div>
+<nav aria-label="信件工具">
+  <span data-i="lock">仅本人可见</span>
+  <button id="library"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13l4-9h12l4 9v7H2z M2 13h6l2 3h4l2-3h6"/></svg>我的信匣</button>
+  <button id="help" data-i="help" aria-label="使用说明" title="使用说明"><span>使用说明</span></button>
+  <div class="themes" role="group" aria-label="外观">
+    <button data-mode="light" title="浅色" aria-label="浅色"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg></button>
+    <button data-mode="dark" title="深色" aria-label="深色"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14A9.6 9.6 0 0 1 10 3a9.3 9.3 0 1 0 11 11Z"/></svg></button>
+    <button data-mode="auto" title="跟随系统" aria-label="跟随系统"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3M8 21h8"/></svg></button>
+  </div>
+</nav></div></header>
+<main class="wrap" id="main"></main>
+<dialog id="dialog" aria-labelledby="diaTitle"><button id="close" data-i="x" aria-label="关闭"></button><div id="inside"></div></dialog>
+<div id="notice" role="status" hidden></div>
+<noscript>请启用 JavaScript 后再写信。</noscript>
+</body></html>

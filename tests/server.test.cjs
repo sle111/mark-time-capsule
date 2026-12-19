@@ -7,8 +7,8 @@ const os = require('node:os');
 const { randomBytes, createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { execFileSync } = require('node:child_process');
-const { dbPath, openVault } = require('../db.cjs');
-const { createServer } = require('../server.cjs');
+const { dbPath, openVault } = require('../backend/db.cjs');
+const { createServer } = require('../backend/server.cjs');
 
 test('private capsule API and static routes', async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'mark33-'));

@@ -5,7 +5,7 @@ import { webcrypto } from 'node:crypto'
 
 // Load the browser module in Node 18+ without requiring a package.json.
 globalThis.crypto ??= webcrypto
-const code = await readFile(new URL('../public/seal.js', import.meta.url))
+const code = await readFile(new URL('../frontend/seal.js', import.meta.url))
 const { save, open, ndef, writeTag, validTarget } = await import('data:text/javascript;base64,' + code.toString('base64'))
 const id = '0123456789abcdef'.repeat(2)
 const url = 'https://example.org/c/' + id
@@ -59,7 +59,7 @@ test('browser vault encrypts before POST, randomizes records and authenticates o
       assert.equal(opts.headers['Content-Type'], 'application/json')
       assert.equal(opts.body.includes(pass) || opts.body.includes(payload.text), false)
       const record = JSON.parse(opts.body)
-      assert.deepEqual(Object.keys(record).sort(), ['cipher', 'iv', 'salt'])
+      assert.deepEqual(Object.keys(record).sort(), ['cipher', 'deleteHash', 'iv', 'salt'])
       assert.equal(Buffer.from(record.iv, 'base64').length, 12)
       assert.equal(Buffer.from(record.salt, 'base64').length, 16)
       records.push(record)

@@ -4,7 +4,7 @@ const { DatabaseSync, backup } = require('node:sqlite');
 const path = require('node:path');
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { dataPath, dbPath, version, limits } = require('../db.cjs');
+const { dataPath, dbPath, version, limits } = require('../backend/db.cjs');
 
 function inspect(file) {
   const db = new DatabaseSync(file, { readOnly: true });

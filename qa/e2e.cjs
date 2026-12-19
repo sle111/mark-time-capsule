@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const fs=require('node:fs'), path=require('node:path');
 const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mark33-'));
-const server=require('../server.cjs').createServer({dataDir:dir});
+const server=require('../backend/server.cjs').createServer({dataDir:dir});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
 try{
@@ -30,11 +30,11 @@ const final=first+'。\n'+second+'，慢慢走。\n'+third;
 await fill('edit',final);await p.click('summary');await snap('5张关键截图/02-原话核对与编辑');
 await click('next');const password=require('node:crypto').randomUUID().slice(0,12);
 await fill('pass',password);await fill('repeat',password);
-await click('store');assert.match(await p.textContent('#notice'),/勾选/);assert.equal(posts.length,0);assert.equal(fs.readdirSync(dir).length,0);
+await click('store');assert.match(await p.textContent('#notice'),/勾选/);assert.equal(posts.length,0);const db=new (require('node:sqlite').DatabaseSync)(path.join(dir,'mark.sqlite'),{readOnly:true});assert.equal(db.prepare('SELECT count(*) AS n FROM capsules').get().n,0);db.close();
 await p.check('#consent');await p.waitForSelector('#notice',{state:'hidden',timeout:5000});await snap('5张关键截图/03-本人确认');await click('store');await p.waitForSelector('#link');
 console.log('Automated elapsed ms',Date.now()-start);assert.ok(Date.now()-start<180000);
 assert.equal(posts.length,1);assert.ok(!posts[0].includes(first)&&!posts[0].includes(password));
-assert.deepEqual(Object.keys(JSON.parse(posts[0])).sort(),['cipher','iv','salt']);
+assert.deepEqual(Object.keys(JSON.parse(posts[0])).sort(),['cipher','deleteHash','iv','salt']);
 assert.equal(await p.evaluate(()=>localStorage.length+sessionStorage.length),0);
 
 await snap('5张关键截图/04-封存与NFC');
@@ -43,10 +43,12 @@ const download=p.waitForEvent('download');await click('export');const ndef=fs.re
 assert.equal(ndef[4],3);assert.equal('http://'+ndef.subarray(5).toString(),url);
 await click('test');await p.reload();assert.ok(!(await p.textContent('body')).includes(first));await fill('key','wrongpassword');await p.click('#unlock button');await p.waitForSelector('#notice');assert.match(await p.textContent('#notice'),/不正确/);assert.ok(!(await p.textContent('body')).includes(first));
 await p.reload();await fill('key',password);await p.click('#unlock button');await p.waitForSelector('#relock');
-assert.equal(await p.textContent('#lines'),final);await snap('5张关键截图/05-私密开信');
-await click('relock');assert.ok(!(await p.textContent('body')).includes(first));
+assert.equal(await p.textContent('#lines'),final);await p.click('[data-mode=dark]');await snap('5张关键截图/05-私密开信');await p.click('[data-mode=auto]');
+await click('bookmark');await click('relock');assert.ok(!(await p.textContent('body')).includes(first));
+await click('library');await p.waitForSelector('.saved');await click('close');
+await fill('key',password);await p.click('#unlock button');await p.waitForSelector('#erase');await click('erase');await click('destroy');await p.waitForSelector('#deleted');await p.reload();await fill('key',password);await p.click('#unlock button');await p.waitForSelector('#notice');assert.match(await p.textContent('#notice'),/找不到/);
 await p.setViewportSize({width:375,height:812});await p.goto(origin);
-await click('photo');await p.setInputFiles('#file','public/sea.png');await p.waitForSelector('#poster[src^="data:"]');await fill('answer','<b>不多写</b>');await click('next');await click('skip');await click('skip');
+await click('photo');await p.setInputFiles('#file','frontend/sea.png');await p.waitForSelector('#poster[src^="data:"]');await fill('answer','<b>不多写</b>');await click('next');await click('skip');await click('skip');
 assert.equal(await p.inputValue('#edit'),'<b>不多写</b>。');assert.equal(await p.locator('#lines b').count(),0);
 await click('next');await fill('pass',password);await fill('repeat',password);await p.check('#consent');await click('store');await p.waitForSelector('#test');await click('test');await fill('key',password);await p.click('#unlock button');await p.waitForSelector('#relock');
 assert.match(await p.getAttribute('#poster','src'),/^data:image\/jpeg;base64,/);

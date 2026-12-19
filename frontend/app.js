@@ -30,13 +30,15 @@ function note(msg){clearTimeout(timer);$('notice').textContent=msg;$('notice').h
 function modal(title,html){
  $('inside').innerHTML='<h2 id="diaTitle">'+title+'</h2>'+html;
  if(!dlg.open)dlg.showModal()
+ dlg.scrollTop=0
 }
 $('close').onclick=()=>dlg.close();
-dlg.onclose=()=>{controller?.abort();$('inside').replaceChildren()};
+dlg.onclose=()=>{if(dlg.open)return;controller?.abort();$('inside').replaceChildren()};
 $('help').onclick=()=>modal('三分钟，寄一封信',`<h3>01　聊一聊 · 90 秒</h3><p>从最近的一件小事开始，按提示聊三句。灵感词可以改，也可以跳过后两问。开始输入后计时，到点仍可继续。</p>
 <h3>02　整理信件 · 45 秒</h3><p>我们把你的原话加上标点、排成一封信。你可以对照原句修改，换上自己的照片。本地模式下，确认前图文只在当前页面。开启 AI 后，仅第一问的回答会发给模型。刷新将丢失未封存草稿。</p>
 <h3>03　私密封存 · 45 秒</h3><p>设置独有长口令，核对后勾选并保存。务必单独保管链接和口令，丢失无法找回。信件可随时解锁，十年是约定的阅读时间。</p>
-<p>卡片只存网址。手机写卡需可访问的 HTTPS 服务，本地版可测试链接和导出 NDEF。请在私人设备使用，离开前锁定页面。</p>`);
+<p>卡片只存网址。手机写卡需可访问的 HTTPS 服务，本地版可测试链接和导出 NDEF。卡片丢失时，可开信后下载加密备份，再销毁线上信件。请自行保管口令和备份。</p>
+<div class="resources"><a href="https://github.com/sle111/mark-time-capsule/blob/main/一页说明.pdf" target="_blank" rel="noreferrer">一页说明 ↗</a><a href="https://github.com/sle111/mark-time-capsule/tree/main/5张关键截图" target="_blank" rel="noreferrer">五张示例截图 ↗</a></div>`);
 let viewingAI=false, versions=[];
 let plan=null,ai=null,writing=false,abortAI=null,suggestions=[],framed='',art='',artName='',userPicture=false;
 function modeLabel(){
@@ -56,7 +58,7 @@ function modeLabel(){
    if(!res.ok||!cfg.available)throw Error()
    modal('让 AI 陪你写这封信',`<p>由 <strong>${esc(cfg.provider)} · ${esc(cfg.model)}</strong> 生成追问、提取原话中的意象并选择配图。你可以逐字核对，也能保留原稿。</p>
    <p>仅将第一问的回答通过应用后端发给${cfg.local?'这台电脑的本地模型':'上述模型服务，服务商可能按其规则留存请求'}。请勿填写敏感信息。后两问、照片、口令和手改信文不会发给模型。</p>
-   <p>本次授权仅对这封信生效，应用不保存对话。封存仍需你单独确认。</p>
+   <p>本次授权仅对这封信生效，应用不保存对话。取消等待无法撤回已发送的文字。封存仍需你单独确认。</p>
    <button id="allowAI" class="primary full">同意发送回答，开启陪写</button><button class="full" id="declineAI">继续本地写信</button>`)
    $('allowAI').onclick=()=>{ai=cfg;dlg.close();modeLabel();note('已开启 AI 陪写，点击下一步时生效')}
    $('declineAI').onclick=()=>dlg.close()
@@ -74,8 +76,8 @@ async function askAI(){
  const ctrl=new AbortController()
  abortAI=ctrl
  const timeout=setTimeout(()=>ctrl.abort(),ai.local?31000:51000)
- area.insertAdjacentHTML('afterend','<div id="thinking" role="status"><span>✦ 正在根据第一句准备追问和配图…</span><button id="cancelAI">改用本地</button></div>')
- $('cancelAI').onclick=()=>ctrl.abort()
+ area.insertAdjacentHTML('afterend','<div id="thinking" role="status"><span>✦ 正在根据第一句准备追问和配图…</span><small>用时 <b id="waitingTime"></b> / 03:00　·　可随时改用本地，保留原话。</small><button id="cancelAI">改用本地</button></div>')
+ tick();$('cancelAI').onclick=()=>ctrl.abort()
  try{
   const r=await fetch('/api/agent',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
    body:JSON.stringify({consent:true,answers:[answers[0]]})})
@@ -98,6 +100,7 @@ function compose(list){
 function tick(){
  const secs=Math.floor((elapsed||(start?Date.now()-start:0))/1000);
  if($('time'))$('time').textContent=pad(Math.floor(secs/60))+':'+pad(secs%60);
+ if($('waitingTime'))$('waitingTime').textContent=$('time').textContent;
  if($('meter'))$('meter').classList.toggle('late',secs>=180);
 }
 setInterval(tick,500);
@@ -105,26 +108,28 @@ function begin(){if(!start)start=Date.now();tick()}
 const title=()=>`<h1>写给<em>十年后<svg viewBox="0 0 154 12" preserveAspectRatio="none"><path d="M3 10Q78 -3 152 7Q76 4 31 11" fill="#ed8059"/></svg></em>的自己</h1>`;
 const progress=()=>`<div class="progress">${['聊一聊','整理信件','私密封存'].map((t,i)=>`<span class="${step>=i?'on':''}"><b>${step>i?ico('check'):i+1}</b>${t}</span>`).join('<i></i>')}</div>`;
 const meter=()=>`<span id="meter">${ico('clock')}<strong id="time">00:00</strong> / 03:00</span>`;
+const badge='<span class="art-label">AI 生成插画</span>'
 function letter(body,read=false){
  return `<div class="preview"><div class="stack"><article>
- <div class="land"><img id="poster" alt="信件配图" src="${picture||'/sea.png'}"></div>
+ <div class="land"><img id="poster" alt="信件配图" src="${picture||'/sea.png'}">${badge}</div>
  <div class="paper"><h2>亲爱的 ${future()} 年的我，</h2>${stamp()}<div id="lines"></div>
  <div class="signed"><span>—　${now.getFullYear()} 年的我</span></div></div></article></div>
  ${read?'':`<button id="photo">${ico('photo')} 更换配图</button><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden>`}</div>`
 }
 function lines(body,read=false){
  const el=$('lines');el.textContent=body||'你的话，会慢慢写在这里……';
+ document.querySelector('.land .art-label').hidden=!!picture;
  el.classList.toggle('empty',!body);el.classList.toggle('read',read);
  if(!read)el.scrollTop=el.scrollHeight
 }
 function render(){
  const body=step?draft:compose(answers);
- main.className='wrap work';
+ main.className=step===2?'wrap work reviewing':'wrap work';
  main.innerHTML=`<section class="write">${title()}<div class="intro"><span>用 3 分钟，给 ${future()} 年的自己留一封信。</span>${step===0?'<button id="agent" type="button"></button>':''}</div>${progress()}
  <div class="panel" id="panel"></div></section>${letter(body)}`;
- lines(body);modeLabel();
+ lines(body,step===2);modeLabel();
  $('photo').onclick=()=>{
-  modal('选择一张配图',`<p>照片只在浏览器中处理，确认后随信加密保存。</p>${art?`<button class="choose" id="mood"><img src="${art}" alt="">AI 选景 · ${artName}　${picture===art?'✓':''}</button>`:''}<button class="choose" id="sea"><img src="/sea.png" alt="">海边灯塔　${picture?'':'✓'}</button><button class="primary full" id="upload">${ico('photo')} 上传我的照片</button><small>JPG、PNG 或 WebP，最大 12 MB。画面将居中裁切。</small>`);
+  modal('选择一张配图',`<p>照片只在浏览器中处理，确认后随信加密保存。</p>${art?`<button class="choose" id="mood"><img src="${art}" alt="">AI 选景 · ${artName}　${picture===art?'✓':''}</button>`:''}<button class="choose" id="sea"><img src="/sea.png" alt="">海边灯塔 · AI 生成插画　${picture?'':'✓'}</button><button class="primary full" id="upload">${ico('photo')} 上传我的照片</button><small>JPG、PNG 或 WebP，最大 12 MB。画面将居中裁切。</small>`);
   $('upload').onclick=()=>$('file').click();
   if($('mood'))$('mood').onclick=()=>changePhoto(art);
   $('sea').onclick=()=>changePhoto('')
@@ -132,34 +137,37 @@ function render(){
  $('file').onchange=async e=>{
   const file=e.target.files[0];e.target.value='';if(!file)return;
   if(file.size>12*1024*1024||!/^image\/(png|jpeg|webp)$/.test(file.type))return alert('请选择 12 MB 以内的 JPG、PNG 或 WebP 图片');
-  const owner=$('upload');owner.disabled=true;
+  const owner=$('upload'),input=e.target;
+  if(owner)owner.disabled=true;
   try{
    const img=await createImageBitmap(file),c=document.createElement('canvas');
    const scale=Math.min(1,1400/Math.max(img.width,img.height));
    c.width=Math.max(1,img.width*scale);c.height=Math.max(1,img.height*scale);
    c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close();
-   if(owner.isConnected)changePhoto(c.toDataURL('image/jpeg',.84))
-  }catch{alert('图片加载失败，请换一张试试')}finally{owner.disabled=false}
+   if(input.isConnected&&(!dlg.open||owner?.isConnected)&&!busy)changePhoto(c.toDataURL('image/jpeg',.84))
+  }catch{alert('图片加载失败，请换一张试试')}finally{if(owner)owner.disabled=false}
  };
  if(step===0)chat();else if(step===1)editor();else confirmLetter();
  tick()
 }
 function changePhoto(src){
- userPicture=src!==art||!src;picture=src;$('poster').src=src||'/sea.png';if($('consent'))$('consent').checked=false;
+ userPicture=src!==art||!src;picture=src;$('poster').src=src||'/sea.png';document.querySelector('.land .art-label').hidden=!!src;if($('consent'))$('consent').checked=false;
  dlg.close();note('配图已更新')
 }
 function chat(){
  let [ask,hint,ideas]=q[part];
  const last=answers[part-1]?.trim();
  if(part===1){
-  if(/爸|妈|家人|爷爷|奶奶|外婆|外公/.test(last)){
+  if(/难过|不开心|伤心|难受|失落|没有开心|不快乐|离世|去世|分手|失去|吵架|遗憾|失败/.test(last)){
+   ask='辛苦了。此刻，你想对自己说什么？';hint='可以只写几个字，也可以跳过…';ideas=['我想','我允许自己','慢慢来']
+  }else if(/爸|妈|家人|爷爷|奶奶|外婆|外公/.test(last)){
    ask='和家人相处，最想留住什么？';ideas=['一起吃晚饭','周末的散步','睡前的电话']
   }else if(/朋友|同学|室友|闺蜜/.test(last)){
    ask='你们之间，有什么约定想保留？';ideas=['每年见一次','分享日常','一起去旅行']
   }else if(/晚霞|日落|风景|夕阳|海边/.test(last)){
    ask='这幅风景里，你最想记住什么？';ideas=['当时的心情','身边的人','天空的颜色']
-  }else if(/难过|不开心|伤心|难受|失落|没有开心/.test(last)){
-   ask='辛苦了。今天想怎样照顾自己？';ideas=['好好睡一觉','找人聊聊','休息一下']
+  }else if(/第一次|终于|学会|完成|坚持|成功/.test(last)){
+   ask='走到这一步，有哪个瞬间值得记住？';ideas=['一开始','我做到了','我想谢谢']
   }
  }
  if(ai&&suggestions[part]){
@@ -184,7 +192,10 @@ function chat(){
  });
  if(part){
   $('prev').onclick=()=>{part--;chat();tick()};
-  $('skip').onclick=()=>{field.value='';update();advance()}
+  $('skip').onclick=()=>{
+   if(field.value.trim()&&!confirm('跳过会清空这一问的回答。确定跳过吗？'))return;
+   field.value='';update();advance()
+  }
  }
  $('next').onclick=()=>{if(!field.value.trim()){field.focus();return note(part?'可以写一句话，也可以跳过':'先写一句自己的话，或点一个灵感词')}advance()};
  async function advance(){
@@ -208,7 +219,7 @@ function editor(){
  <div class="input"><textarea autocomplete="off" id="edit" aria-label="信件正文" maxlength="600" spellcheck="false"></textarea><small id="count"></small></div>
  <div class="actions"><button id="prev">${ico('back')} 回到对话</button><button id="next" class="primary">确认图文 ${ico('arrow')}</button></div>`;
  const el=$('edit');el.value=draft;
- el.oninput=()=>{draft=el.value;edited=draft!==compose(answers);$('count').textContent=draft.length+' / 600';lines(draft)};el.oninput();
+ el.oninput=()=>{draft=el.value;edited=draft!==(viewingAI?framed:compose(answers));$('count').textContent=draft.length+' / 600';lines(draft)};el.oninput();
  if($('swap')){
    const syncVersion=()=>{
      $('swap').textContent=viewingAI?'用原话版':'用 AI 整理版'
@@ -222,7 +233,7 @@ function editor(){
    }
  }
  $('prev').onclick=()=>{
-  if(edited&&!window.confirm('返回对话会用原话重新整理正文，放弃刚才的改动吗？'))return;
+  if((edited||versions[0]!==compose(answers)||versions[1]!==framed)&&!window.confirm('返回对话会用原话重新整理正文，放弃刚才的改动吗？'))return;
   step=0;render()
  };
  $('next').onclick=()=>{if(!draft.trim())return note('请留下一句话');step=2;render();window.scrollTo(0,0)}
@@ -230,7 +241,7 @@ function editor(){
 const passInput=(id,label)=>`<input id="${id}" type="password" placeholder="${label}" aria-label="${label}" maxlength="128" autocomplete="off" required>`;
 function confirmLetter(){
  $('panel').innerHTML=`<div class="topline"><h2>设置开信口令</h2>${meter()}</div>
- <p>只有拿到链接并知道口令的人才能读信。请使用独有的长口令，忘记后无法找回。</p>
+ <p>请核对整封信和配图。只有同时拿到链接和口令的人才能读信。请设置独有的长口令，忘记后无法找回。</p>
  <form id="seal" autocomplete="off">${passInput('pass','输入至少 8 位的口令')}${passInput('repeat','再输入一次')}
  <label><input type="checkbox" id="remember">在本机信匣保留链接（不含口令）</label>
  <label><input type="checkbox" id="consent">我是写信人，已核对图文，同意加密保存。</label>
@@ -262,7 +273,7 @@ function done(){
  <p>用时 <b id="time"></b>　·　请保存开信链接，口令另行保管。</p>
  <div class="url"><input aria-label="开信链接" id="link" readonly><button id="copy">${ico('copy')}复制</button></div>
  <div class="nfc"><h2>${ico('nfc')} Mark印 NFC 卡</h2>
- <p>卡中只写网址，NDEF 共 ${bytes.length} 字节。${local?'本机链接仅供本机演示，手机写卡需先部署 HTTPS 服务。':'将空白可写卡贴近手机，或用写卡工具写入上方网址。'}</p>
+ <p>卡中只写网址，NDEF 共 ${bytes.length} 字节。${local?'本机链接仅供本机演示，手机写卡需先部署 HTTPS 服务。':'在支持 Web NFC 的手机上点下方写卡按钮，贴近空白卡。也可用写卡工具写入上方网址。移开后再碰卡试读，切勿写入口令。'}</p>
  <div class="row"><button id="write" class="primary">${ico('nfc')} ${local?'写卡说明':'写入 NFC 卡'}</button><button id="export">${ico('down')} 导出 NDEF</button></div></div>
  <div class="row"><button id="test">${ico('lock')} 打开私密页</button><a href="/">再写一封</a></div></section>`;
  tick();$('link').value=link;
@@ -290,6 +301,7 @@ function locked(){
   try{
    const id=location.pathname.split('/').pop();
    const data=await unlock(id,$('key').value);
+   if(document.hidden)return locked();
    if(!form.isConnected||typeof data.body!=='string'||!Number.isFinite(data.date)||typeof data.image!=='string'||data.image&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(data.image))throw Error('信件格式异常');
    now=new Date(data.date);picture=data.image;
    main.className='wrap center opened';
@@ -336,9 +348,9 @@ $('library').onclick=()=>{
     const form=ev.target;
     try{
      const data=await decryptRecord(record,$('original').value);
-     if(!form.isConnected||!dlg.open)return;
+     if(!form.isConnected||!dlg.open||document.hidden)return;
      if(typeof data.body!=='string'||!Number.isFinite(data.date)||typeof data.image!=='string'||data.image&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(data.image))throw Error('备份格式有误');
-     modal('信件备份 · '+new Date(data.date).getFullYear(),'<img class="backup" alt="备份配图"><p class="backupBody"></p><button class="primary full" id="lockBackup">关闭备份</button>');
+     modal('信件备份 · '+new Date(data.date).getFullYear(),'<img class="backup" alt="备份配图">'+(data.image?'':'<small>AI 生成插画</small>')+'<p class="backupBody"></p><button class="primary full" id="lockBackup">关闭备份</button>');
      document.querySelector('.backup').src=data.image||'/sea.png';
      document.querySelector('.backupBody').textContent=data.body;
      $('lockBackup').onclick=()=>dlg.close()
@@ -372,5 +384,9 @@ function controls(id,token){
   }
  }
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&dlg.open)dlg.close()});
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden)return;
+ if($('key'))$('key').value='';
+ if(dlg.open&&!$('upload')&&!$('import'))dlg.close()
+});
 if(location.pathname.startsWith('/c/'))locked();else render();

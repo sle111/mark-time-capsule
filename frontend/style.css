@@ -99,7 +99,7 @@ dialog::backdrop{background:#32261a57;backdrop-filter:blur(5px)}
 dialog h3{font-size:16px;margin-top:19px}
 .choose{flex-direction:column;gap:10px;margin:20px auto}
 .choose img{width:100%;border-radius:8px}
-#notice{position:fixed;z-index:20;bottom:8vh;left:50%;transform:translateX(-50%);background:#362e27;color:white;padding:10px 20px;border-radius:14px;width:max-content;max-width:90%}
+#notice{position:fixed;z-index:20;pointer-events:none;bottom:8vh;left:50%;transform:translateX(-50%);background:#362e27;color:white;padding:10px 20px;border-radius:14px;width:max-content;max-width:90%}
 @media(max-height:820px) and (min-width:951px){
  header .wrap{height:68px}.work,.center{padding:33px 0;min-height:calc(100svh - 69px)}
  .intro{margin:12px 0 23px}.progress{margin-bottom:17px}.panel{padding:23px 26px}
@@ -242,3 +242,32 @@ nav>span{padding-right:23px;border-right:1px solid var(--edge)}
 .choose img{max-height:164px;object-fit:cover}
 .ask h2{overflow-wrap:anywhere}
 @media(max-width:540px){.intro{margin:10px 0 16px;font-size:14px}.intro span{width:100%}#agent{font-size:13px}.draftbar{font-size:13px}}
+
+.art-label{position:absolute;bottom:9px;left:10px;background:#1c2732ba;color:#fff;padding:2px 8px;border-radius:5px;font:12px/1.5 "Microsoft YaHei",sans-serif;letter-spacing:.5px}
+.resources{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--edge);padding-top:14px;color:var(--rust);font-size:14px}
+#thinking{padding:16px;text-align:center}
+#panel details p{white-space:pre-wrap}
+.reviewing .stack,.reviewing .stack:before{transform:none}
+.reviewing .stack:before{inset:6px -6px -6px 6px}
+.reviewing #photo{margin-top:24px}
+.reviewing .preview,.opened .preview{overflow-wrap:anywhere}
+@media(min-width:951px){
+ .reviewing .write{position:sticky;top:18px;align-self:start;margin-top:10px;min-width:0}
+}
+@media(max-width:950px){
+ .reviewing{gap:16px}
+ #notice{top:max(12px,env(safe-area-inset-top));bottom:auto}
+ .reviewing .write{display:contents}
+ .reviewing .write>*{width:min(100%,530px);margin:0}
+ .reviewing .intro{display:none}
+ .reviewing .preview{margin:16px auto 10px}
+ .reviewing #panel{order:2}
+ .reviewing #lines{margin:10px 0 12px}
+}
+@media(max-width:380px){
+ .nfc .row{gap:14px;justify-content:center}
+ .actions .primary{padding-inline:10px}
+ .actions{font-size:13px}
+ .ask h2{font-size:16px}
+ #thinking{font-size:16px}
+}
